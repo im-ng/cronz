@@ -1,20 +1,22 @@
 .{
-    .name = .crontasks,
-    .version = "0.0.1",
-    .fingerprint = 0xb4e8ff8eb48991fd,
-    .minimum_zig_version = "0.15.1",
+    .name = .cronexamples,
+    .version = "0.2.0",
+    .fingerprint = 0x28e8e442c4249f80,
+    .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .cronz = .{ .path = "../." },
-        //.cronz = .{
-        //  .url = "git+https://github.com/im-ng/cronz.git#ab0acfc88702ec7a29432
-        // 568d19086306e6fc87c",
-        //  .hash = "cronz-0.0.1-pdBYEmcvAAB09KLva66o2ANaUqs8hDem1CEq0ksXooF-",
-        //},
+        // .cronz = .{
+        //     .url = "git+https://github.com/im-ng/cronz.git",
+        //     .hash = "cronz-0.2.0-...",
+        // },
     },
     .paths = .{
         "build.zig",
         "build.zig.zon",
-        "src",
+        "basic",
+        "lifecycle",
+        "schedules",
+        "tests.zig",
+        "thread_mode",
     },
-    .use_llvm = true,
 }
