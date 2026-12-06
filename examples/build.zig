@@ -12,28 +12,36 @@ pub fn build(b: *std.Build) void {
     }{
         .{ .name = "basic", .src = "basic/main.zig" },
         .{ .name = "thread", .src = "thread_mode/main.zig" },
-    }) |execfg| {
-        const exe_name = execfg.name;
-
+        .{ .name = "schedules", .src = "schedules/main.zig" },
+        .{ .name = "lifecycle", .src = "lifecycle/main.zig" },
+    }) |example| {
         const exe = b.addExecutable(.{
-            .name = exe_name,
+            .name = example.name,
             .root_module = b.createModule(.{
-                .root_source_file = b.path(execfg.src),
+                .root_source_file = b.path(example.src),
                 .target = target,
                 .optimize = optimize,
             }),
         });
-
         exe.root_module.addImport("cronz", cronz.module("cronz"));
 
         b.installArtifact(exe);
+
         const run_cmd = b.addRunArtifact(exe);
         run_cmd.step.dependOn(b.getInstallStep());
-        if (b.args) |args| {
-            run_cmd.addArgs(args);
-        }
-        const step_name = exe_name;
-        const run_step = b.step(step_name, "Run the app " ++ exe_name);
+        run_cmd.addPassthruArgs();
+        const run_step = b.step(example.name, "Run the " ++ example.name ++ " example");
         run_step.dependOn(&run_cmd.step);
     }
+
+    const test_module = b.createModule(.{
+        .root_source_file = b.path("tests.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    test_module.addImport("cronz", cronz.module("cronz"));
+    const unit_tests = b.addTest(.{ .root_module = test_module });
+    const run_tests = b.addRunArtifact(unit_tests);
+    const test_step = b.step("test", "Run example tests");
+    test_step.dependOn(&run_tests.step);
 }

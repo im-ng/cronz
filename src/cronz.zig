@@ -4,13 +4,11 @@ const Error = @import("error.zig");
 
 const Cronz = @This();
 const Self = @This();
-const CronError = Error.CronError;
-const RegExp = @import("regexp").Regex;
-const Captures = @import("regexp").Captures;
-const Datetime = @import("zdt").Datetime;
-const time = std.time;
-const Thread = std.Thread;
 const Atomic = std.atomic.Value;
+const Thread = std.Thread;
+
+pub const CronError = Error.CronError;
+pub const DateTime = @import("datetime.zig").DateTime;
 
 const totalDays: u8 = 31;
 const totalHours: u8 = 23;
@@ -18,30 +16,33 @@ const totalMonths: u8 = 12;
 const totalSeconds: u8 = 59;
 const totalMinutes: u8 = 59;
 const totalDaysOfWeek: u8 = 6;
-const secondsIncluded: u8 = 6;
-const minutesIncluded: u8 = 5;
-pub const splitFormat = "(.*)/(\\d+)";
-pub const rangeFormat = "^(\\d+)-(\\d+)$";
-var _cronz: *Cronz = undefined;
 
+// The signal handlers only have access to a single, process-wide scheduler.
+// Keeping it optional means a signal received before create() is harmless.
+var _cronz: ?*Cronz = null;
+
+io: std.Io = undefined,
 allocator: std.mem.Allocator = undefined,
 thread: std.Thread = undefined,
 jobs: std.array_list.Managed(*job) = undefined,
-mutex: std.Thread.Mutex = undefined,
+mu: std.Io.Mutex = .init,
 signal: Atomic(bool) = undefined,
+joined: bool = false,
 
-pub fn create(allocator: std.mem.Allocator) !*Cronz {
+/// Creates a scheduler bound to the caller's `std.Io`. The io is used for the
+/// tick sleep, the monotonic clock, and reading the UTC wall clock.
+pub fn create(allocator: std.mem.Allocator, io: std.Io) !*Cronz {
     const c = try allocator.create(Cronz);
     errdefer allocator.destroy(c);
 
-    c.mutex = .{};
+    c.io = io;
     c.allocator = allocator;
+    c.mu = .init;
     c.signal = Atomic(bool).init(true);
     c.jobs = std.array_list.Managed(*job).init(allocator);
     c.thread = try Thread.spawn(.{}, Cronz.runSchedules, .{c});
 
     _cronz = c;
-
     Cronz.registerInterruption();
 
     return c;
@@ -63,12 +64,21 @@ fn registerInterruption() void {
     }, null);
 }
 
-fn shutdown(_: c_int) callconv(.c) void {
-    _cronz.signal.store(false, .release);
+fn shutdown(_: std.c.SIG) callconv(.c) void {
+    // An atomic store is the only operation that is safe in a signal handler.
+    if (_cronz) |c| c.stop();
+}
+
+/// Signals the scheduler loop to stop without joining. Safe from a signal
+/// handler; `destroy` performs the join on the normal thread.
+pub fn stop(self: *Self) void {
+    self.signal.store(false, .release);
 }
 
 pub fn Run(self: *Self) void {
+    if (self.joined) return;
     self.thread.join();
+    self.joined = true;
 }
 
 pub fn AddCronJob(
@@ -86,207 +96,314 @@ fn AddCron(
     name: []const u8,
     hook: *const fn () anyerror!void,
 ) !void {
-    const j = self.parseSchedule(schedule) catch |err| {
-        std.log.err("Bad schedule format provided {any}", .{err});
-        return;
-    };
+    const j = try self.parseSchedule(schedule);
+    errdefer {
+        j.deinit();
+        self.allocator.destroy(j);
+    }
 
     j.name = name;
     j.exec = hook;
 
-    self.mutex.lock();
+    self.mu.lockUncancelable(self.io);
+    defer self.mu.unlock(self.io);
     try self.jobs.append(j);
-    self.mutex.unlock();
 
-    var msg: []u8 = undefined;
-    msg = try self.allocator.alloc(u8, 100);
-    msg = try std.fmt.bufPrint(msg, "{s} cron job added for execution", .{j.name});
-    std.log.debug("{s}", .{msg});
+    std.log.debug("{s} cron job added for execution", .{j.name});
 }
 
 pub fn destroy(self: *Self) void {
-    self.signal.store(false, .release);
-    self.thread.join();
+    self.stop();
+    if (!self.joined) {
+        self.thread.join();
+        self.joined = true;
+    }
+
+    // The job list can be appended to concurrently, so it is only walked
+    // after the scheduler thread has been joined.
+    for (self.jobs.items) |j| {
+        j.deinit();
+        self.allocator.destroy(j);
+    }
+    self.jobs.deinit();
+
+    if (_cronz) |c| {
+        if (c == self) _cronz = null;
+    }
+
+    // Free the scheduler itself last: nothing below this point may touch self.
+    self.allocator.destroy(self);
 }
 
 fn runSchedules(self: *Self) void {
     while (self.signal.load(.monotonic)) {
-        std.Thread.sleep(std.time.ns_per_s);
-        const now = Datetime.nowUTC();
+        std.Io.sleep(self.io, std.Io.Duration.fromSeconds(1), .awake) catch {};
+        const now = DateTime.now(self.io);
+
+        // Hold the same mutex that AddCron uses before appending: otherwise
+        // the slice iterated here can be moved/freed by a concurrent append.
+        self.mu.lockUncancelable(self.io);
+        defer self.mu.unlock(self.io);
+
         for (self.jobs.items) |j| {
             if (j.compare(now)) {
-                const thread = Thread.spawn(.{}, job.run, .{j}) catch |err| {
-                    std.log.err("{any}", .{err});
-                    return;
+                j.run(self.io) catch |err| {
+                    std.log.err("cron job {s} failed: {any}", .{ j.name, err });
                 };
-                thread.join();
             }
         }
     }
 }
 
-fn expandOccurance(
-    _: *Self,
-    map: *std.AutoHashMap(u8, bool),
-    max: u8,
-    min: u8,
-    step: u8,
-) !void {
-    var i = min;
-    while (i <= max) {
-        try map.put(i, true);
-        i += step;
+const Range = struct { min: u8, max: u8 };
+
+fn parseUnsigned(text: []const u8) !u8 {
+    return std.fmt.parseInt(u8, text, 10) catch CronError.BadScheduleFormat;
+}
+
+fn expandOccurance(map: *std.AutoHashMap(u8, bool), max: u8, min: u8, step: u8) !void {
+    // A zero step loops forever; an inverted range is never valid. The
+    // counter is widened so `i + step` cannot overflow a u8.
+    if (step == 0 or min > max) return CronError.BadScheduleFormat;
+
+    var i: u16 = min;
+    while (i <= max) : (i += step) {
+        try map.put(@intCast(i), true);
     }
 }
 
-fn expandRanges(
-    self: *Self,
-    value: []const u8,
-    map: *std.AutoHashMap(u8, bool),
-    max: u8,
-    min: u8,
-    step: u8,
-) !void {
-    var iterator = std.mem.splitAny(u8, value, ",");
-    while (iterator.next()) |item| {
-        // global compilation crashes
-        var r = try RegExp.compile(self.allocator, "^(\\d+)-(\\d+)$");
-        const rangeMatches = try RegExp.captures(&r, item);
-
-        if (rangeMatches) |ranges| {
-            const _min = try std.fmt.parseInt(u8, ranges.sliceAt(1).?, 10);
-            const _max = try std.fmt.parseInt(u8, ranges.sliceAt(2).?, 10);
-
-            if (_min < min and _max > max) {
-                return Error.CronError.BadScheduleFormat;
-            }
-
-            try self.expandOccurance(map, _max, _min, step);
-        } else {
-            const _item = try std.fmt.parseInt(u8, item, 10);
-            if (_item < min and _item > max) {
-                return Error.CronError.BadScheduleFormat;
-            }
-
-            try map.put(_item, true);
-        }
+fn parseRange(text: []const u8, min: u8, max: u8) !Range {
+    const dash = std.mem.indexOfScalar(u8, text, '-') orelse return CronError.BadScheduleFormat;
+    if (std.mem.indexOfScalar(u8, text[dash + 1 ..], '-') != null) {
+        return CronError.BadScheduleFormat;
     }
 
-    return;
+    const low = try parseUnsigned(text[0..dash]);
+    const high = try parseUnsigned(text[dash + 1 ..]);
+    if (low < min or high > max or low > high) return CronError.BadScheduleFormat;
+
+    return .{ .min = low, .max = high };
 }
 
-fn expandSteps(
-    self: *Self,
-    prefix: []const u8,
-    suffix: []const u8,
-    map: *std.AutoHashMap(u8, bool),
-    max: u8,
-    min: u8,
-) !void {
-    var _min = min;
-    var _max = max;
-
-    if (std.mem.eql(u8, prefix, " ") == false and
-        std.mem.eql(u8, prefix, "*") == false)
-    {
-        // global compilation crashes
-        var r = try RegExp.compile(self.allocator, rangeFormat);
-        const rangeMatches = try RegExp.captures(&r, suffix);
-        if (rangeMatches == null) {
-            return Error.CronError.BadScheduleFormat;
-        }
-        if (rangeMatches) |ranges| {
-            _min = try std.fmt.parseInt(u8, ranges.sliceAt(1).?, 10);
-            _max = try std.fmt.parseInt(u8, ranges.sliceAt(2).?, 10);
-
-            if (_min < min and _max > max) {
-                return Error.CronError.BadScheduleFormat;
-            }
-        }
+fn parseItem(item: []const u8, map: *std.AutoHashMap(u8, bool), min: u8, max: u8) !void {
+    if (std.mem.eql(u8, item, "*")) {
+        return expandOccurance(map, max, min, 1);
     }
 
-    const step = try std.fmt.parseInt(u8, suffix, 10);
+    if (std.mem.indexOfScalar(u8, item, '/')) |slash| {
+        const base = item[0..slash];
+        const step_text = item[slash + 1 ..];
+        if (std.mem.indexOfScalar(u8, step_text, '/') != null) {
+            return CronError.BadScheduleFormat;
+        }
 
-    return self.expandOccurance(map, _max, _min, step);
+        const step = try parseUnsigned(step_text);
+        if (std.mem.eql(u8, base, "*")) {
+            return expandOccurance(map, max, min, step);
+        }
+
+        const range = try parseRange(base, min, max);
+        return expandOccurance(map, range.max, range.min, step);
+    }
+
+    if (std.mem.indexOfScalar(u8, item, '-') != null) {
+        const range = try parseRange(item, min, max);
+        return expandOccurance(map, range.max, range.min, 1);
+    }
+
+    const value = try parseUnsigned(item);
+    if (value < min or value > max) return CronError.BadScheduleFormat;
+    try map.put(value, true);
 }
 
-fn expandOccurances(self: *Self, value: []const u8, map: *std.AutoHashMap(u8, bool), max: u8, min: u8) !void {
-    // if it *, expand to the limits
-    if (std.mem.eql(u8, value, "*")) {
-        try self.expandOccurance(map, max, min, 1);
-        return;
+/// Parses one cron field: comma-separated singles, ranges, wildcards, and
+/// steps. The whole field must be valid; trailing garbage is rejected.
+fn parseField(value: []const u8, map: *std.AutoHashMap(u8, bool), min: u8, max: u8) !void {
+    var items = std.mem.splitScalar(u8, value, ',');
+    while (items.next()) |raw| {
+        const item = std.mem.trim(u8, raw, " \t");
+        if (item.len == 0) return CronError.BadScheduleFormat;
+        try parseItem(item, map, min, max);
     }
-
-    //*/5 1-4/5 * * *
-    // global compilation crashes
-    var s = try RegExp.compile(self.allocator, splitFormat);
-    const matches = try RegExp.captures(&s, value);
-    if (matches) |matched| {
-        const prefix = matched.sliceAt(1).?;
-        const suffix = matched.sliceAt(2).?;
-        return self.expandSteps(prefix, suffix, map, max, min);
-    }
-
-    //55-59 1-4/5 * * *
-    return self.expandRanges(value, map, max, min, 1);
 }
 
 fn parseSchedule(self: *Self, schedule: []const u8) !*job {
-    var seconds: []const u8 = "";
-    var minutes: []const u8 = "";
-    var hours: []const u8 = "";
-    var days: []const u8 = "";
-    var months: []const u8 = "";
-    var weekDay: []const u8 = "";
-    var iterator = std.mem.splitAny(u8, schedule, " ");
-
-    var scheduleLength: usize = 0;
+    // A valid cron schedule has either 5 fields (minute hour day month
+    // weekday) or 6 fields (with seconds first).
+    var parts: [6][]const u8 = undefined;
+    var count: usize = 0;
+    var iterator = std.mem.tokenizeAny(u8, schedule, " \t");
     while (iterator.next()) |part| {
-        switch (scheduleLength) {
-            0 => seconds = part,
-            1 => minutes = part,
-            2 => hours = part,
-            3 => days = part,
-            4 => months = part,
-            5 => weekDay = part,
-            else => {},
-        }
-        scheduleLength += 1;
+        if (count >= parts.len) return CronError.BadScheduleFormat;
+        parts[count] = part;
+        count += 1;
+    }
+    if (count != 5 and count != 6) return CronError.BadScheduleFormat;
+
+    var seconds: []const u8 = "0";
+    var minutes: []const u8 = undefined;
+    var hours: []const u8 = undefined;
+    var days: []const u8 = undefined;
+    var months: []const u8 = undefined;
+    var weekDay: []const u8 = undefined;
+
+    if (count == 5) {
+        minutes = parts[0];
+        hours = parts[1];
+        days = parts[2];
+        months = parts[3];
+        weekDay = parts[4];
+    } else {
+        seconds = parts[0];
+        minutes = parts[1];
+        hours = parts[2];
+        days = parts[3];
+        months = parts[4];
+        weekDay = parts[5];
     }
 
-    switch (scheduleLength) {
-        5...6 => {
-            // do nothing
-        },
-        else => {
-            return Error.CronError.BadScheduleFormat;
-        },
-    }
-
-    // create job for execution
     const j = try job.create(self.allocator);
-
-    var index: u8 = 0;
-    switch (scheduleLength) {
-        6 => {
-            try self.expandOccurances(seconds, &j.sec, totalSeconds, 0);
-            index += 1;
-        },
-        else => {
-            // do nothing
-        },
+    errdefer {
+        j.deinit();
+        self.allocator.destroy(j);
     }
 
-    // expand job occurances
-    try self.expandOccurances(minutes, &j.min, totalMinutes, 0);
-
-    try self.expandOccurances(hours, &j.hour, totalHours, 0);
-
-    try self.expandOccurances(days, &j.day, totalDays, 0);
-
-    try self.expandOccurances(months, &j.month, totalMonths, 0);
-
-    try self.expandOccurances(weekDay, &j.dayOfWeek, totalDaysOfWeek, 0);
+    try parseField(seconds, &j.sec, 0, totalSeconds);
+    try parseField(minutes, &j.min, 0, totalMinutes);
+    try parseField(hours, &j.hour, 0, totalHours);
+    try parseField(days, &j.day, 0, totalDays);
+    try parseField(months, &j.month, 0, totalMonths);
+    try parseField(weekDay, &j.dayOfWeek, 0, totalDaysOfWeek);
 
     return j;
+}
+
+fn testCronz(allocator: std.mem.Allocator) Cronz {
+    return .{
+        .allocator = allocator,
+        .io = std.testing.io,
+        .jobs = std.array_list.Managed(*job).init(allocator),
+    };
+}
+
+fn destroyTestJob(j: *job) void {
+    j.deinit();
+    std.testing.allocator.destroy(j);
+}
+
+test "parseSchedule 6-field includes seconds" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    const j = try c.parseSchedule("30 15 10 * * *");
+    defer destroyTestJob(j);
+
+    try std.testing.expectEqual(@as(usize, 1), j.sec.count());
+    try std.testing.expect(j.sec.contains(30));
+    try std.testing.expect(j.min.contains(15));
+    try std.testing.expect(j.hour.contains(10));
+}
+
+test "parseSchedule 5-field maps to minute/hour/day/month/weekday at second zero" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    const j = try c.parseSchedule("15 10 * * 3");
+    defer destroyTestJob(j);
+
+    try std.testing.expectEqual(@as(usize, 1), j.sec.count());
+    try std.testing.expect(j.sec.contains(0));
+    try std.testing.expectEqual(@as(usize, 1), j.min.count());
+    try std.testing.expect(j.min.contains(15));
+    try std.testing.expectEqual(@as(usize, 1), j.hour.count());
+    try std.testing.expect(j.hour.contains(10));
+    try std.testing.expectEqual(@as(usize, 1), j.dayOfWeek.count());
+    try std.testing.expect(j.dayOfWeek.contains(3));
+}
+
+test "parseSchedule step, range-with-step, and mixed list" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    const every_other = try c.parseSchedule("*/2 * * * * *");
+    defer destroyTestJob(every_other);
+    try std.testing.expectEqual(@as(usize, 30), every_other.sec.count());
+    try std.testing.expect(every_other.sec.contains(0));
+    try std.testing.expect(every_other.sec.contains(58));
+    try std.testing.expect(!every_other.sec.contains(1));
+
+    const stepped_range = try c.parseSchedule("10-20/5 * * * * *");
+    defer destroyTestJob(stepped_range);
+    try std.testing.expect(stepped_range.sec.contains(10));
+    try std.testing.expect(stepped_range.sec.contains(15));
+    try std.testing.expect(stepped_range.sec.contains(20));
+    try std.testing.expect(!stepped_range.sec.contains(12));
+
+    const mixed = try c.parseSchedule("0,5,10-20/5,*/30 * * * * *");
+    defer destroyTestJob(mixed);
+    try std.testing.expectEqual(@as(usize, 6), mixed.sec.count());
+    try std.testing.expect(mixed.sec.contains(0));
+    try std.testing.expect(mixed.sec.contains(5));
+    try std.testing.expect(mixed.sec.contains(10));
+    try std.testing.expect(mixed.sec.contains(15));
+    try std.testing.expect(mixed.sec.contains(20));
+    try std.testing.expect(mixed.sec.contains(30));
+    try std.testing.expect(!mixed.sec.contains(6));
+}
+
+test "parseSchedule accepts tab separators" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    const j = try c.parseSchedule("30\t15\t10\t*\t*\t*");
+    defer destroyTestJob(j);
+    try std.testing.expect(j.sec.contains(30));
+    try std.testing.expect(j.min.contains(15));
+    try std.testing.expect(j.hour.contains(10));
+}
+
+test "parseSchedule rejects malformed schedules" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("60 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("20-10 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("*/0 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("1-10/0 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("5x * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("*/2,5junk * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("1-2-3 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("*/2/3 * * * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("* * * *"));
+    try std.testing.expectError(CronError.BadScheduleFormat, c.parseSchedule("* * * * * * *"));
+}
+
+test "job compare matches a datetime" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    const j = try c.parseSchedule("30 15 10 6 12 *");
+    defer destroyTestJob(j);
+
+    const now = DateTime{
+        .year = 2026,
+        .month = 12,
+        .day = 6,
+        .hour = 10,
+        .minute = 15,
+        .second = 30,
+        .weekday = 0,
+    };
+    try std.testing.expect(j.compare(now));
+
+    const wrong = DateTime{
+        .year = 2026,
+        .month = 12,
+        .day = 6,
+        .hour = 10,
+        .minute = 15,
+        .second = 31,
+        .weekday = 0,
+    };
+    try std.testing.expect(!j.compare(wrong));
 }

@@ -1,126 +1,189 @@
 ![cronz](./docs/cronz.webp)
 
-The purpose of this `zig` library is to enhance the scheduling of the repeatable tasks using the crontab notation with zero allocations once it is set.
+`cronz` schedules repeatable tasks using crontab notation. 
 
-This module prefers crontab notation to provide a clear and concise understanding of task repetition.
+It targets **Zig 0.17.0 or newer** and has **no third-party dependencies** only the standard library.
 
-Cronz even supports the second-level execution. `* * * * * *`
+- Second-level schedules are supported: `* * * * * *`.
+- A schedule is parsed once when the job is added; ticking performs no allocations.
+- The caller supplies a `std.Io` (available as `init.io` in a 0.17 `main`) for sleeping, clocks, and timekeeping.
 
-This `zig` module has few dependencies apart from the std library. Refer to the attribution for more.
-
-Additionally, it offers a straightforward invocation that allows developers to easily define and manage their scheduling needs.
-
-With its focus on simple and zero allocation, this library is ideal for applications requiring efficient task management.
-
-### [Example](./examples/basic/main.zig)
+### [Basic example](./examples/basic/main.zig)
 
 ```zig
 const std = @import("std");
 const Cronz = @import("cronz");
 
-var allocator: std.mem.Allocator = undefined;
+pub fn main(init: std.process.Init) !void {
+    const cronz = try Cronz.create(init.gpa, init.io);
+    defer cronz.destroy();
 
-pub fn main() !void {
-    var arena_instance = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    defer arena_instance.deinit();
-    allocator = arena_instance.allocator();
-
-    const cronz = try Cronz.create(allocator);
-
-    // executes tasks on every 0th, 10th, 20th, 30th and 40th second of each minute
+    // Every 0th, 10th, 20th, 30th and 40th second of each minute.
     try cronz.AddCronJob("0,10,20,30,40 * * * * *", "task-1", task1);
 
-    //execute tasks on every 2 second
+    // Every two seconds.
     try cronz.AddCronJob("*/2 * * * * *", "task-2", task2);
 
+    // Blocks until SIGINT/SIGTERM or another thread calls stop().
     cronz.Run();
 }
 
 fn task1() !void {
-    var msg: []u8 = undefined;
-    msg = try allocator.alloc(u8, 100);
-    msg = try std.fmt.bufPrint(msg, "Task 1 performed", .{});
-
-    std.log.debug("{d} {s}", .{ std.time.microTimestamp(), msg });
+    std.debug.print("Task 1 performed\n", .{});
 }
 
 fn task2() !void {
-    var msg: []u8 = undefined;
-    msg = try allocator.alloc(u8, 100);
-    msg = try std.fmt.bufPrint(msg, "Task 2  performed", .{});
-
-    std.log.debug("{s}", .{msg});
+    std.debug.print("Task 2 performed\n", .{});
 }
 ```
 
 ![alt](./docs/basic.webp)
 
-### TODOs
-- [x] Hook predefined method signature `fn method() !void`
-- [ ] Hook custom method signatures `fn (comptime T) any returns`
+## Installation
 
-
-### Usage
-
-We can refer to examples [build.zig.zon](./examples/build.zig.zon) for quick setup
-
-Add cronz to your build.zig.zon:
+Add cronz to your `build.zig.zon` (let `zig fetch` fill in the hash):
 
 ```bash
-zig fetch --save https://github.com/im-ng/cronz/archive/refs/heads/main.zip
+zig fetch --save git+https://github.com/im-ng/cronz.git
 ```
+
+A local checkout works too:
 
 ```zig
 .{
-    .name = .crontasks,
-    .version = "0.0.1",
-    .fingerprint = 0xb4e8ff8eb48991fd,
-    .minimum_zig_version = "0.15.1",
+    .name = .my_app,
+    .version = "0.1.0",
+    .fingerprint = 0xYOUR_FINGERPRINT,
+    .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        .cronz = .{
-          .url = "git+https://github.com/im-ng/cronz.git#ab0acfc88702ec7a29432
-         568d19086306e6fc87c",
-          .hash = "cronz-0.0.1-pdBYEmcvAAB09KLva66o2ANaUqs8hDem1CEq0ksXooF-",
-        },
+        .cronz = .{ .path = "../cronz" },
     },
-    .paths = .{
-        "build.zig",
-        "build.zig.zon",
-        "src",
-    },
-    .use_llvm = true,
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
 }
-
 ```
 
-Update module depency in [build.zig](./examples/build.zig)
+Wire the module into your `build.zig`:
 
 ```zig
-//reference cronz module
 const cronz = b.dependency("cronz", .{});
-
-//import cronz module to your root
 exe.root_module.addImport("cronz", cronz.module("cronz"));
 ```
 
-Now start importing as seen in above example.
+Cronz has no transitive dependencies, so consumers only declare `cronz`.
 
-### Supported Crontab notations
+## Public API
 
-| Format            | What it does?           | Mode |
-| ----------------- | ----------------------- | --- |
-| \* \* \* \* \* \* | Execute on every second | |
-| 1-10 \* \* \* \* \* | Execute between 1-10 seconds of each minute| Range |
-| \* *\/2  * * * * | Execute on every two minutes | Split |
-| \* 1,3,5,10 * * * * | Execute on every 1st, 3rd, 5th and 10th Minute| Repeat |
+Everything is exported from the `cronz` module root; there are no other public files.
 
-Refer [crontab](https://crontab.guru) for more format support
+### Types
 
-## 🤝 Attribution
+```zig
+pub const CronError = error{BadScheduleFormat};
+pub const DateTime = struct {
+    year: u16,
+    month: u8,   // 1-12
+    day: u8,     // 1-31
+    hour: u8,    // 0-23
+    minute: u8,  // 0-59
+    second: u8,  // 0-59
+    weekday: u8, // 0 = Sunday, 6 = Saturday
+};
+```
 
-- [zig-regex](github.com/tiehuis/zig-regex.git)
-- [zdt](https://codeberg.org/FObersteiner/zdt.git)
+`DateTime.now(io)` reads the UTC wall clock; `DateTime.fromSeconds(timestamp)`
+converts Unix seconds. `Cronz.DateTime` and `Cronz.CronError` are re-exported so
+consumers don't need to import internal files.
+
+### Functions
+
+```zig
+pub fn create(allocator: std.mem.Allocator, io: std.Io) !*Cronz
+pub fn AddCronJob(
+    self: *Cronz,
+    schedule: []const u8,
+    name: []const u8,
+    hook: *const fn () anyerror!void,
+) !void
+pub fn Run(self: *Cronz) void
+pub fn stop(self: *Cronz) void
+pub fn destroy(self: *Cronz) void
+```
+
+| Function | Behavior |
+| --- | --- |
+| `create` | Starts the scheduler thread immediately and returns the scheduler. `allocator` must remain valid for the scheduler's lifetime and be thread-safe; `io` must also be usable from the scheduler thread (it drives the tick sleep, elapsed-time clock, and UTC clock). Errors: out-of-memory or thread-spawn failure. SIGINT/SIGTERM handlers are installed for the most recently created instance. |
+| `AddCronJob` | Parses `schedule` once and registers `hook`. Returns `Cronz.CronError.BadScheduleFormat` for malformed schedules, or an allocator error. A plain `fn () !void` coerces to the required `*const fn () anyerror!void`. `name` is stored as a borrowed slice — keep it alive for as long as the job is registered, or duplicate it before calling. Hook errors are logged and do not stop the scheduler. |
+| `Run` | Joins the scheduler thread and blocks until `stop()` or a signal. Idempotent: calling it again after a join returns immediately. |
+| `stop` | Sets an atomic stop flag; it does not join. Safe to call from a signal handler or another thread. The loop notices the flag after its current tick (up to roughly one second later). |
+| `destroy` | Stops, joins, frees every job and the `Cronz` struct itself. Safe to call after `Run()`. Call it exactly once, and do not use the pointer afterwards. |
+
+### Notes and constraints
+
+- Hooks run on the scheduler thread, one at a time. Do not call `AddCronJob`
+  from inside a hook: the job list mutex is held while hooks run, so that would
+  deadlock. Register all jobs before calling `Run()` (or from a separate thread
+  while no hook is executing).
+- Only one `Cronz` per process should rely on signal handling: `create()`
+  installs SIGINT/SIGTERM handlers targeting the most recently created
+  instance, so it will override an application's own handlers for those two
+  signals. Applications that manage signals themselves should call `stop()`
+  from their handler and be aware of that override.
+- Day-of-month and day-of-week are both matched (AND), so restricting both
+  requires both to match.
+
+### Lifecycle
+
+```zig
+const cronz = try Cronz.create(alloc, io);
+defer cronz.destroy();          // stop + join + free; safe after Run()
+
+// either block until a signal ...
+cronz.Run();
+
+// ... or stop explicitly from another thread
+// cronz.stop();
+// cronz.Run();
+```
+
+### Supported crontab notation
+
+| Format | Meaning |
+| --- | --- |
+| `* * * * * *` | Every second (6 fields include seconds). |
+| `* * * * *` | Every minute, at second zero (5 fields). |
+| `1-10 * * * * *` | Seconds 1 through 10. |
+| `*/2 * * * * *` | Every second second. |
+| `10-20/5 * * * * *` | Seconds 10, 15, 20. |
+| `0,5,10-20/5,*/30 * * * * *` | Comma-mixed singles, ranges with steps, and wildcards. |
+
+Fields may be separated by spaces or tabs. Validation rejects out-of-range values, inverted ranges, zero steps, non-numeric text, extra fields, and trailing garbage. Day-of-month and day-of-week are both matched, so restricting both requires both to match.
+
+## Examples
+
+Run any example with `zig build <name>` from the `examples/` directory:
+
+| Example | What it shows |
+| --- | --- |
+| [`basic`](./examples/basic/main.zig) | Minimal setup, list and step schedules, signal-driven shutdown. |
+| [`thread`](./examples/thread_mode/main.zig) | Scheduler on its own thread, work on the main thread, explicit `stop()`. |
+| [`schedules`](./examples/schedules/main.zig) | All supported field forms plus a finite run that stops itself. |
+| [`lifecycle`](./examples/lifecycle/main.zig) | `stop()` from another thread, `Run()`, and `destroy()`. |
+
+```bash
+cd examples
+zig build schedules
+./zig-out/bin/schedules
+```
+
+## Tests
+
+```bash
+zig build test          # from the repository root
+cd examples && zig build test
+```
+
+Coverage includes field parsing (steps, ranges, lists, malformed input), five-field semantics, tab separators, UTC/weekday conversion, matching, and the public API's error handling.
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT License - see the [LICENSE](./LICENSE)

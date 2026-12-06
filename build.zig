@@ -10,12 +10,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    const regexp = b.dependency("regex", .{});
-    module.addImport("regexp", regexp.module("regex"));
-
-    const zdt = b.dependency("zdt", .{});
-    module.addImport("zdt", zdt.module("zdt"));
-
     const test_module = b.createModule(.{
         .root_source_file = b.path("src/cronz.zig"),
         .target = target,

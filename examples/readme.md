@@ -1,16 +1,31 @@
-### tasks
+### cronz examples
 
-This example demonstrates the usage of the `cronz` to schedule and repeat the tasks at your will.
+All examples are standalone Zig 0.17 programs. From this directory, run
+`zig build <name>` to build and execute one:
 
+| Name | Source | What it demonstrates |
+| --- | --- | --- |
+| `basic` | [`basic/main.zig`](./basic/main.zig) | Minimal setup with list and step schedules; stops on SIGINT/SIGTERM. |
+| `thread` | [`thread_mode/main.zig`](./thread_mode/main.zig) | Scheduler on a background thread while `main()` does other work. |
+| `schedules` | [`schedules/main.zig`](./schedules/main.zig) | Every supported field form in a finite five-second run. |
+| `lifecycle` | [`lifecycle/main.zig`](./lifecycle/main.zig) | `stop()` from another thread, `Run()`, and `destroy()`. |
+
+```bash
+zig build basic
+./zig-out/bin/basic
+```
+
+Every example uses the 0.17 entry point and passes the standard library's `Io`
+to the scheduler:
 
 ```zig
-const cronz = try Cronz.create(allocator);
+pub fn main(init: std.process.Init) !void {
+    const cronz = try Cronz.create(init.gpa, init.io);
+    defer cronz.destroy();
 
-// executes tasks on every 0th, 10th, 20th, 30th and 40th second of each minute
-try cronz.AddCronJob("0,10,20,30,40 * * * * *", "task-1", task1);
-
-//execute tasks on every 2 second
-try cronz.AddCronJob("*/2 * * * * *", "task-2", task2);
-
-cronz.Run();
+    try cronz.AddCronJob("*/2 * * * * *", "task-2", task2);
+    cronz.Run();
+}
 ```
+
+Run `zig build test` here to exercise the public API.

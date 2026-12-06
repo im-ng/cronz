@@ -1,6 +1,5 @@
 const std = @import("std");
-const DateTime = @import("zdt").Datetime;
-const ticker = @import("ticker.zig");
+const DateTime = @import("datetime.zig").DateTime;
 const Self = @This();
 const Job = @This();
 
@@ -16,6 +15,8 @@ allocator: std.mem.Allocator = undefined,
 
 pub fn create(allocator: std.mem.Allocator) !*Job {
     const j = try allocator.create(Job);
+    errdefer allocator.destroy(j);
+
     j.sec = std.AutoHashMap(u8, bool).init(allocator);
     j.min = std.AutoHashMap(u8, bool).init(allocator);
     j.hour = std.AutoHashMap(u8, bool).init(allocator);
@@ -26,63 +27,36 @@ pub fn create(allocator: std.mem.Allocator) !*Job {
     return j;
 }
 
-pub fn run(self: *Self) !void {
-    var timer = std.time.Timer.start() catch |err| {
-        std.log.err("{any}", .{err});
-        return;
-    };
-
-    self.exec() catch |err| {
-        std.log.err("{any}", .{err});
-        return;
-    };
-
-    const elapsed: f32 = @floatFromInt(timer.lap() / 1000000);
-
-    var msg: []u8 = undefined;
-    msg = try self.allocator.alloc(u8, 100);
-    msg = try std.fmt.bufPrint(msg, "completed cron job: {s} in {d}ms", .{ self.name, elapsed });
-    std.log.debug("{s}", .{msg});
+pub fn deinit(self: *Self) void {
+    self.sec.deinit();
+    self.min.deinit();
+    self.hour.deinit();
+    self.day.deinit();
+    self.month.deinit();
+    self.dayOfWeek.deinit();
 }
 
-pub fn getTick(_: *Self, now: DateTime) *const ticker {
-    const yr: u16 = @as(u16, @intCast(now.year));
-    const t = &ticker{
-        .sec = @as(u16, now.second),
-        .min = @as(u16, now.minute),
-        .hour = @as(u16, now.hour),
-        .day = @as(u16, now.day),
-        .month = @as(u16, now.month),
-        .year = yr,
-        .dayOfWeek = @as(u16, now.weekdayNumber()),
-    };
-    return t;
+pub fn run(self: *Self, io: std.Io) !void {
+    const start = std.Io.Timestamp.now(io, .awake);
+
+    try self.exec();
+
+    const elapsed = std.Io.Timestamp.durationTo(
+        start,
+        std.Io.Timestamp.now(io, .awake),
+    ).toMilliseconds();
+
+    std.log.debug("completed cron job: {s} in {d}ms", .{ self.name, elapsed });
 }
 
+/// Matches every cron field against a UTC datetime.
 pub fn compare(self: *Self, t: DateTime) bool {
-    if (self.sec.contains(t.second) == false) {
-        return false;
-    }
-
-    if (self.min.contains(t.minute) == false) {
-        return false;
-    }
-
-    if (self.hour.contains(t.hour) == false) {
-        return false;
-    }
-
-    if (self.day.contains(t.day) == false) {
-        return false;
-    }
-
-    if (self.month.contains(t.month) == false) {
-        return false;
-    }
-
-    if (self.dayOfWeek.contains(t.weekdayNumber()) == false) {
-        return false;
-    }
+    if (!self.sec.contains(t.second)) return false;
+    if (!self.min.contains(t.minute)) return false;
+    if (!self.hour.contains(t.hour)) return false;
+    if (!self.day.contains(t.day)) return false;
+    if (!self.month.contains(t.month)) return false;
+    if (!self.dayOfWeek.contains(t.weekday)) return false;
 
     return true;
 }
