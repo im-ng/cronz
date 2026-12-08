@@ -10,7 +10,9 @@ hour: std.AutoHashMap(u8, bool) = undefined,
 day: std.AutoHashMap(u8, bool) = undefined,
 month: std.AutoHashMap(u8, bool) = undefined,
 dayOfWeek: std.AutoHashMap(u8, bool) = undefined,
-exec: *const fn () anyerror!void = undefined,
+exec: ?*const fn () anyerror!void = null,
+exec_ctx: ?*const fn (?*anyopaque) anyerror!void = null,
+userdata: ?*anyopaque = null,
 allocator: std.mem.Allocator = undefined,
 
 pub fn create(allocator: std.mem.Allocator) !*Job {
@@ -39,7 +41,13 @@ pub fn deinit(self: *Self) void {
 pub fn run(self: *Self, io: std.Io) !void {
     const start = std.Io.Timestamp.now(io, .awake);
 
-    try self.exec();
+    if (self.exec) |hook| {
+        try hook();
+    } else if (self.exec_ctx) |hook| {
+        try hook(self.userdata);
+    } else {
+        return error.MissingJobHook;
+    }
 
     const elapsed = std.Io.Timestamp.durationTo(
         start,

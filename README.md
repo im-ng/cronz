@@ -98,11 +98,19 @@ consumers don't need to import internal files.
 
 ```zig
 pub fn create(allocator: std.mem.Allocator, io: std.Io) !*Cronz
+pub fn createWithoutSignals(allocator: std.mem.Allocator, io: std.Io) !*Cronz
 pub fn AddCronJob(
     self: *Cronz,
     schedule: []const u8,
     name: []const u8,
     hook: *const fn () anyerror!void,
+) !void
+pub fn AddCronJobWithContext(
+    self: *Cronz,
+    schedule: []const u8,
+    name: []const u8,
+    userdata: ?*anyopaque,
+    hook: *const fn (?*anyopaque) anyerror!void,
 ) !void
 pub fn Run(self: *Cronz) void
 pub fn stop(self: *Cronz) void
@@ -112,7 +120,9 @@ pub fn destroy(self: *Cronz) void
 | Function | Behavior |
 | --- | --- |
 | `create` | Starts the scheduler thread immediately and returns the scheduler. `allocator` must remain valid for the scheduler's lifetime and be thread-safe; `io` must also be usable from the scheduler thread (it drives the tick sleep, elapsed-time clock, and UTC clock). Errors: out-of-memory or thread-spawn failure. SIGINT/SIGTERM handlers are installed for the most recently created instance. |
+| `createWithoutSignals` | Same as `create`, but does not install SIGINT/SIGTERM handlers. Use it when the host application owns signal handling and calls `stop()` from its own handler or main loop. |
 | `AddCronJob` | Parses `schedule` once and registers `hook`. Returns `Cronz.CronError.BadScheduleFormat` for malformed schedules, or an allocator error. A plain `fn () !void` coerces to the required `*const fn () anyerror!void`. `name` is stored as a borrowed slice — keep it alive for as long as the job is registered, or duplicate it before calling. Hook errors are logged and do not stop the scheduler. |
+| `AddCronJobWithContext` | Like `AddCronJob`, but passes `userdata` to the hook on every run. The pointer is borrowed and must stay alive until `destroy`. Frameworks use it to supply a per-run context without capturing closures. |
 | `Run` | Joins the scheduler thread and blocks until `stop()` or a signal. Idempotent: calling it again after a join returns immediately. |
 | `stop` | Sets an atomic stop flag; it does not join. Safe to call from a signal handler or another thread. The loop notices the flag after its current tick (up to roughly one second later). |
 | `destroy` | Stops, joins, frees every job and the `Cronz` struct itself. Safe to call after `Run()`. Call it exactly once, and do not use the pointer afterwards. |
@@ -126,8 +136,8 @@ pub fn destroy(self: *Cronz) void
 - Only one `Cronz` per process should rely on signal handling: `create()`
   installs SIGINT/SIGTERM handlers targeting the most recently created
   instance, so it will override an application's own handlers for those two
-  signals. Applications that manage signals themselves should call `stop()`
-  from their handler and be aware of that override.
+  signals. Applications that manage signals themselves should use
+  `createWithoutSignals` and call `stop()` from their handler.
 - Day-of-month and day-of-week are both matched (AND), so restricting both
   requires both to match.
 

@@ -2,7 +2,7 @@ const std = @import("std");
 const job = @import("job.zig");
 const Error = @import("error.zig");
 
-const Cronz = @This();
+pub const Cronz = @This();
 const Self = @This();
 const Atomic = std.atomic.Value;
 const Thread = std.Thread;
@@ -31,7 +31,18 @@ joined: bool = false,
 
 /// Creates a scheduler bound to the caller's `std.Io`. The io is used for the
 /// tick sleep, the monotonic clock, and reading the UTC wall clock.
+/// This form installs SIGINT/SIGTERM handlers for the new instance.
 pub fn create(allocator: std.mem.Allocator, io: std.Io) !*Cronz {
+    return createInner(allocator, io, true);
+}
+
+/// Same as `create` but leaves the process signal handlers alone. Use this
+/// when the host application already owns SIGINT/SIGTERM shutdown.
+pub fn createWithoutSignals(allocator: std.mem.Allocator, io: std.Io) !*Cronz {
+    return createInner(allocator, io, false);
+}
+
+fn createInner(allocator: std.mem.Allocator, io: std.Io, install_signals: bool) !*Cronz {
     const c = try allocator.create(Cronz);
     errdefer allocator.destroy(c);
 
@@ -43,7 +54,9 @@ pub fn create(allocator: std.mem.Allocator, io: std.Io) !*Cronz {
     c.thread = try Thread.spawn(.{}, Cronz.runSchedules, .{c});
 
     _cronz = c;
-    Cronz.registerInterruption();
+    if (install_signals) {
+        Cronz.registerInterruption();
+    }
 
     return c;
 }
@@ -87,14 +100,29 @@ pub fn AddCronJob(
     name: []const u8,
     hook: *const fn () anyerror!void,
 ) !void {
-    try self.AddCron(schedule, name, hook);
+    try self.register(schedule, name, null, hook, null);
 }
 
-fn AddCron(
+/// Registers a job whose hook receives one opaque pointer. The host framework
+/// uses it to hand a per-run request context to each invocation. `userdata`
+/// is borrowed and must stay alive until `destroy`.
+pub fn AddCronJobWithContext(
     self: *Self,
     schedule: []const u8,
     name: []const u8,
-    hook: *const fn () anyerror!void,
+    userdata: ?*anyopaque,
+    hook: *const fn (?*anyopaque) anyerror!void,
+) !void {
+    try self.register(schedule, name, userdata, null, hook);
+}
+
+fn register(
+    self: *Self,
+    schedule: []const u8,
+    name: []const u8,
+    userdata: ?*anyopaque,
+    plain: ?*const fn () anyerror!void,
+    contextual: ?*const fn (?*anyopaque) anyerror!void,
 ) !void {
     const j = try self.parseSchedule(schedule);
     errdefer {
@@ -103,7 +131,9 @@ fn AddCron(
     }
 
     j.name = name;
-    j.exec = hook;
+    j.userdata = userdata;
+    j.exec = plain;
+    j.exec_ctx = contextual;
 
     self.mu.lockUncancelable(self.io);
     defer self.mu.unlock(self.io);
@@ -406,4 +436,23 @@ test "job compare matches a datetime" {
         .weekday = 0,
     };
     try std.testing.expect(!j.compare(wrong));
+}
+
+test "AddCronJobWithContext passes userdata to the hook" {
+    var c = testCronz(std.testing.allocator);
+    defer c.jobs.deinit();
+
+    var marker: u8 = 0;
+    try c.AddCronJobWithContext("* * * * * *", "ctx", &marker, struct {
+        fn hook(data: ?*anyopaque) !void {
+            const value: *u8 = @ptrCast(@alignCast(data.?));
+            value.* += 1;
+        }
+    }.hook);
+
+    const added = c.jobs.items[0];
+    defer destroyTestJob(added);
+    try std.testing.expect(added.exec == null);
+    try (added.exec_ctx.?)(added.userdata);
+    try std.testing.expectEqual(@as(u8, 1), marker);
 }
