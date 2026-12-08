@@ -49,22 +49,34 @@ pub fn run(self: *Self, io: std.Io) !void {
         return error.MissingJobHook;
     }
 
-    const elapsed = std.Io.Timestamp.durationTo(
+    const elapsed_ms = std.Io.Timestamp.durationTo(
         start,
         std.Io.Timestamp.now(io, .awake),
     ).toMilliseconds();
 
-    std.log.debug("completed cron job: {s} in {d}ms", .{ self.name, elapsed });
+    std.log.debug("completed cron job: {s} in {d}ms", .{ self.name, elapsed_ms });
 }
 
 /// Matches every cron field against a UTC datetime.
 pub fn compare(self: *Self, t: DateTime) bool {
-    if (!self.sec.contains(t.second)) return false;
-    if (!self.min.contains(t.minute)) return false;
-    if (!self.hour.contains(t.hour)) return false;
-    if (!self.day.contains(t.day)) return false;
-    if (!self.month.contains(t.month)) return false;
-    if (!self.dayOfWeek.contains(t.weekday)) return false;
+    if (!self.sec.contains(t.second)) {
+        return false;
+    }
+    if (!self.min.contains(t.minute)) {
+        return false;
+    }
+    if (!self.hour.contains(t.hour)) {
+        return false;
+    }
+    if (!self.day.contains(t.day)) {
+        return false;
+    }
+    if (!self.month.contains(t.month)) {
+        return false;
+    }
+    if (!self.dayOfWeek.contains(t.weekday)) {
+        return false;
+    }
 
     return true;
 }

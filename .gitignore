@@ -16,3 +16,8 @@ zig-out
 /tmp
 
 .vscode/
+
+# VitePress landing page build output and local installs
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/

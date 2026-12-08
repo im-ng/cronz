@@ -1,14 +1,10 @@
 .{
     .name = .cronexamples,
-    .version = "0.2.0",
+    .version = "0.3.0",
     .fingerprint = 0x28e8e442c4249f80,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .cronz = .{ .path = "../." },
-        // .cronz = .{
-        //     .url = "git+https://github.com/im-ng/cronz.git",
-        //     .hash = "cronz-0.2.0-...",
-        // },
     },
     .paths = .{
         "build.zig",
