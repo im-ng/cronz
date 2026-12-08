@@ -23,8 +23,8 @@ pub fn main(init: std.process.Init) !void {
     const cronz = try Cronz.create(init.gpa, init.io);
     defer cronz.destroy();
 
-    try cronz.AddCronJob("*/2 * * * * *", "task-2", task2);
-    cronz.Run();
+    try cronz.add_cron_job("*/2 * * * * *", "task-2", task2);
+    cronz.run();
 }
 ```
 

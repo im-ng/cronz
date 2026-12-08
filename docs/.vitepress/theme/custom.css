@@ -1,0 +1,537 @@
+/* cronz docs theme. Colors follow VitePress variables so light and dark mode
+   stay consistent with the rest of the site. */
+
+:root {
+  --cz-accent: #d9892c;
+  --cz-accent-soft: #f6e6cc;
+  --cz-good: #2f9e6b;
+  --cz-term-bg: #14110d;
+  --cz-term-fg: #f2e9d8;
+  --vp-font-family-base: "Inter", "IBM Plex Sans", system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --vp-font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+}
+
+html.dark {
+  --cz-accent: #f0b35c;
+  --cz-accent-soft: #3a2a15;
+  --cz-good: #8ecf9b;
+  --cz-term-bg: #080706;
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3,
+.VPNavBarTitle .title {
+  font-family: var(--vp-font-family-base);
+  letter-spacing: -0.025em;
+}
+
+.VPNavBarTitle .title {
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+.VPNavBarTitle .title .nav-dot {
+  color: var(--cz-accent);
+}
+
+@keyframes cz-dot-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  50.01%,
+  100% {
+    opacity: 0;
+  }
+}
+
+html.is-home .VPNavBarTitle .title .nav-dot {
+  animation: cz-dot-blink 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-home .VPNavBarTitle .title .nav-dot {
+    animation: none;
+  }
+}
+
+/* This site is one landing page, so the outline rail and the narrow article
+   column only waste horizontal space. Give the visual sections the full page. */
+/* VitePress scopes these rules with a data-v attribute, which outranks a
+   plain class selector. !important lets the landing page own the width. */
+.VPDoc.has-aside .container,
+.VPDoc .container {
+  max-width: none !important;
+  width: 100% !important;
+}
+
+.VPDoc.has-aside .content-container {
+  max-width: none !important;
+  width: 100% !important;
+  margin-inline: 0;
+}
+
+/* Without a sidebar VitePress also caps .content at 752/784px. */
+.VPDoc:not(.has-sidebar) .content {
+  max-width: none !important;
+  width: 100% !important;
+}
+
+.VPDoc.has-aside .aside {
+  display: none;
+}
+
+/* Prose stays readable while the visual sections use the wider canvas. */
+.cz-doc {
+  max-width: 960px;
+  margin-inline: auto;
+  padding: clamp(20px, 4vw, 40px) clamp(18px, 4vw, 40px);
+}
+
+/* Landing page shell */
+.cz-home {
+  color: var(--vp-c-text-1);
+}
+
+.cz-home .cz-section {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding: clamp(40px, 6vw, 80px) clamp(18px, 4vw, 40px);
+}
+
+.cz-home .cz-section + .cz-section {
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.cz-home .cz-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7em;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--cz-accent);
+}
+
+.cz-home .cz-eyebrow::before {
+  content: "";
+  width: 28px;
+  height: 2px;
+  background: var(--cz-accent);
+}
+
+.cz-home h1 {
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  line-height: 1.04;
+  font-weight: 800;
+  margin: 18px 0 0;
+}
+
+.cz-home h2 {
+  font-size: clamp(1.6rem, 3.4vw, 2.3rem);
+  line-height: 1.1;
+  margin: 12px 0 10px;
+}
+
+.cz-home h3 {
+  font-size: 1.05rem;
+  margin: 0 0 8px;
+}
+
+.cz-home .cz-hl {
+  color: var(--cz-accent);
+}
+
+.cz-home .cz-lead {
+  font-size: 1.08rem;
+  line-height: 1.65;
+  color: var(--vp-c-text-2);
+  max-width: 48ch;
+  margin: 22px 0 0;
+}
+
+.cz-home .cz-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(360px, 1fr);
+  gap: clamp(32px, 6vw, 84px);
+  align-items: center;
+}
+
+.cz-home .cz-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.cz-home .cz-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.78em 1.25em;
+  border-radius: 999px;
+  border: 1.5px solid var(--vp-c-divider);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+  text-decoration: none;
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.cz-home .cz-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--cz-accent);
+}
+
+.cz-home .cz-btn-accent {
+  background: var(--cz-accent);
+  border-color: var(--cz-accent);
+  color: #191207;
+}
+
+.cz-home .cz-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+  font-size: 0.86rem;
+  color: var(--vp-c-text-2);
+}
+
+.cz-home .cz-tag {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--cz-good);
+  border: 1px solid var(--cz-good);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+/* Live clock card */
+.cz-home .cz-clock {
+  position: relative;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--cz-term-bg);
+  color: var(--cz-term-fg);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.16);
+}
+
+.cz-home .cz-clock-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  color: #a89c85;
+}
+
+.cz-home .cz-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.cz-home .cz-dot.r {
+  background: #ff5f57;
+}
+.cz-home .cz-dot.y {
+  background: #febc2e;
+}
+.cz-home .cz-dot.g {
+  background: #28c840;
+}
+
+.cz-home .cz-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-left: auto;
+  background: #6b6254;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cz-home .cz-pulse.on {
+  background: #7ee6a8;
+  box-shadow: 0 0 14px #7ee6a8;
+}
+
+.cz-home .cz-clock-body {
+  padding: 22px 20px 20px;
+}
+
+.cz-home .cz-time {
+  font-family: var(--vp-font-family-mono);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.cz-home .cz-time span {
+  color: var(--cz-accent);
+}
+
+.cz-home .cz-clock-meta {
+  margin-top: 8px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.78rem;
+  color: #a89c85;
+}
+
+.cz-home .cz-trace {
+  margin: 18px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  list-style: none;
+  min-height: 148px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.78rem;
+  line-height: 1.9;
+}
+
+.cz-home .cz-trace li {
+  color: #d9cfba;
+}
+
+.cz-home .cz-trace li:first-child {
+  color: #7ee6a8;
+}
+
+.cz-home .cz-trace .cz-prompt {
+  color: var(--cz-accent);
+  margin-right: 8px;
+}
+
+.cz-home .cz-clock-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cz-home .cz-mini {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.74rem;
+  color: #d9cfba;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+
+.cz-home .cz-mini:hover {
+  border-color: var(--cz-accent);
+}
+
+/* The decoder stretches across the full section below its heading; the two
+   reference tables sit side by side underneath it. */
+.cz-home .cz-decoder-stack {
+  margin-top: 24px;
+}
+
+.cz-home .cz-ref-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 4vw, 56px);
+  margin-top: 28px;
+  align-items: start;
+}
+
+.cz-home .cz-ref h3 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+
+.cz-home .cz-ref h3:not(:first-child) {
+  margin-top: 24px;
+}
+
+.cz-home .cz-ref table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.cz-home .cz-ref th,
+.cz-home .cz-ref td {
+  border: 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+  padding: 7px 8px;
+  text-align: left;
+  color: var(--vp-c-text-2);
+}
+
+.cz-home .cz-ref th {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+}
+
+.cz-home .cz-ref code {
+  white-space: nowrap;
+  color: var(--cz-accent);
+}
+
+/* Schedule decoder */
+.cz-home .cz-decoder {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 16px;
+  padding: 20px;
+  background: var(--vp-c-bg-soft);
+}
+
+.cz-home .cz-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 20px;
+}
+
+.cz-home .cz-preset {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.8rem;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: transparent;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+}
+
+.cz-home .cz-preset.active {
+  border-color: var(--cz-accent);
+  color: var(--cz-accent);
+  background: var(--cz-accent-soft);
+}
+
+.cz-home .cz-grid {
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.cz-home .cz-cell {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: var(--vp-c-divider);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.cz-home .cz-cell.on {
+  background: var(--cz-accent);
+  color: #191207;
+}
+
+.cz-home .cz-cell.now {
+  outline: 2px solid var(--cz-good);
+  outline-offset: 1px;
+  transform: scale(1.18);
+}
+
+.cz-home .cz-decoder-note {
+  margin: 16px 0 0;
+  font-size: 0.88rem;
+  color: var(--vp-c-text-2);
+}
+
+.cz-home .cz-decoder-note code {
+  color: var(--cz-accent);
+}
+
+/* Cards and section copy */
+.cz-home .cz-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.cz-home .cz-card {
+  padding: 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-soft);
+}
+
+.cz-home .cz-card p {
+  margin: 0;
+  color: var(--vp-c-text-2);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.cz-home .cz-card code,
+.cz-home .cz-section code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.9em;
+}
+
+.cz-home .cz-intro {
+  color: var(--vp-c-text-2);
+  line-height: 1.7;
+  max-width: 70ch;
+}
+
+/* VitePress renders an empty footer element with a large top margin. */
+.VPDocFooter {
+  display: none;
+}
+
+/* A quiet one-line footer with deliberate vertical breathing room. */
+.cz-home .cz-foot {
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 16px clamp(18px, 4vw, 40px) 20px;
+  text-align: center;
+  color: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+}
+
+/* Code blocks and tables blend with the landing surface. */
+.cz-home .vp-code {
+  border-radius: 12px;
+}
+
+.cz-home table {
+  display: table;
+  width: 100%;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 1100px) {
+  .cz-home .cz-grid {
+    grid-template-columns: repeat(30, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .cz-home .cz-hero,
+  .cz-home .cz-ref-row {
+    grid-template-columns: 1fr;
+  }
+  .cz-home .cz-grid {
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+  }
+}

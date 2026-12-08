@@ -13,10 +13,15 @@ pub const DateTime = struct {
     weekday: u8,
 
     pub fn now(io: std.Io) DateTime {
-        return fromSeconds(std.Io.Timestamp.now(io, .real).toSeconds());
+        return from_seconds(std.Io.Timestamp.now(io, .real).toSeconds());
     }
 
-    pub fn fromSeconds(timestamp: i64) DateTime {
+    // The 0.2 release used this name; keep it as an alias for existing callers.
+    pub const fromSeconds = from_seconds;
+
+    pub fn from_seconds(timestamp: i64) DateTime {
+        // std.time.epoch stores seconds in an unsigned field, so dates before
+        // the Unix epoch are clamped rather than represented.
         const seconds: u64 = @intCast(@max(timestamp, 0));
         const epoch_seconds = epoch.EpochSeconds{ .secs = seconds };
         const epoch_day = epoch_seconds.getEpochDay();
@@ -39,7 +44,7 @@ pub const DateTime = struct {
 
 test "DateTime.now converts a known UTC timestamp" {
     // 2026-12-06 00:00:00 UTC, a Sunday (cron weekday 0).
-    const dt = DateTime.fromSeconds(1796515200);
+    const dt = DateTime.from_seconds(1796515200);
     try std.testing.expectEqual(@as(u16, 2026), dt.year);
     try std.testing.expectEqual(@as(u8, 12), dt.month);
     try std.testing.expectEqual(@as(u8, 6), dt.day);
