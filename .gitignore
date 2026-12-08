@@ -21,3 +21,4 @@ zig-out
 node_modules/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+guides/
