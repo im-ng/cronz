@@ -1,5 +1,6 @@
 const std = @import("std");
 const DateTime = @import("datetime.zig").DateTime;
+const log = @import("log.zig");
 const Self = @This();
 const Job = @This();
 
@@ -54,7 +55,7 @@ pub fn run(self: *Self, io: std.Io) !void {
         std.Io.Timestamp.now(io, .awake),
     ).toMilliseconds();
 
-    std.log.debug("completed cron job: {s} in {d}ms", .{ self.name, elapsed_ms });
+    log.debug("completed cron job: {s} in {d}ms", .{ self.name, elapsed_ms });
 }
 
 /// Matches every cron field against a UTC datetime.

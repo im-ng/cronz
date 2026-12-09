@@ -345,6 +345,10 @@ pub fn destroy(self: *Cronz) void
 The names from the 0.2 release — `AddCronJob`, `AddCronJobWithContext`,
 `Run`, `createWithoutSignals` and `fromSeconds` — remain as aliases.
 
+Debug messages are off by default, so a host application does not see cronz
+chatter in its own log stream. Errors still use the `cronz` log scope. To opt
+in, enable the build option: `b.dependency("cronz", .{ .logs = true })`.
+
 ::: warning
 Hooks run one at a time on the scheduler thread. Do not call `add_cron_job`
 from inside a hook: the job-list mutex is held while hooks run, so that would
