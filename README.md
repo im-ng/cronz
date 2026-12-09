@@ -133,6 +133,19 @@ The 0.2 names — `AddCronJob`, `AddCronJobWithContext`, `Run`,
 | `stop` | Sets an atomic stop flag; it does not join. Safe to call from a signal handler or another thread. The loop notices the flag after its current tick (up to roughly one second later). |
 | `destroy` | Stops, joins, frees every job and the `Cronz` struct itself. Safe to call after `run()`. Call it exactly once, and do not use the pointer afterwards. |
 
+### Logging
+
+cronz debug messages are off by default, so using it as a dependency does not
+add noise to the host application's log stream. Errors still go through the
+host logger with the `cronz` scope. To see debug messages, enable the option
+when depending on cronz:
+
+```zig
+const cronz = b.dependency("cronz", .{ .logs = true });
+```
+
+The examples accept the same switch: `zig build -Dlogs=true basic`.
+
 ### Notes and constraints
 
 - Hooks run on the scheduler thread, one at a time. Do not call `add_cron_job`

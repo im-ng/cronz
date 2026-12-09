@@ -1,6 +1,7 @@
 const std = @import("std");
 const job = @import("job.zig");
 const Error = @import("error.zig");
+const log = @import("log.zig");
 
 const Cronz = @This();
 const Self = @This();
@@ -160,7 +161,7 @@ fn register(
     defer self.mu.unlock(self.io);
     try self.jobs.append(j);
 
-    std.log.debug("{s} cron job added for execution", .{j.name});
+    log.debug("{s} cron job added for execution", .{j.name});
 }
 
 /// Stops, joins, and frees the scheduler and every registered job. Call this
@@ -192,7 +193,7 @@ pub fn destroy(self: *Self) void {
 fn run_schedules(self: *Self) void {
     while (self.signal.load(.monotonic)) {
         std.Io.sleep(self.io, std.Io.Duration.fromSeconds(1), .awake) catch |err| {
-            std.log.debug("scheduler tick sleep interrupted: {any}", .{err});
+            log.debug("scheduler tick sleep interrupted: {any}", .{err});
         };
         const now = DateTime.now(self.io);
 
@@ -204,7 +205,7 @@ fn run_schedules(self: *Self) void {
         for (self.jobs.items) |j| {
             if (j.compare(now)) {
                 j.run(self.io) catch |err| {
-                    std.log.err("cron job {s} failed: {any}", .{ j.name, err });
+                    log.err("cron job {s} failed: {any}", .{ j.name, err });
                 };
             }
         }

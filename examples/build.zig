@@ -4,7 +4,8 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const cronz = b.dependency("cronz", .{});
+    const logs = b.option(bool, "logs", "Enable cronz debug logs") orelse false;
+    const cronz = b.dependency("cronz", .{ .logs = logs });
 
     inline for ([_]struct {
         name: []const u8,
