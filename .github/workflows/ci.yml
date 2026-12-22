@@ -54,6 +54,8 @@ jobs:
 
       - name: Build documentation
         run: bun run docs:build
+        env:
+          DOCS_BASE: ${{ vars.DOCS_BASE }}
 
       - name: Upload Pages artifact
         if: github.event_name == 'push'
