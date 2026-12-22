@@ -1,10 +1,13 @@
 import { defineConfig } from "vitepress";
 
-// GitHub Pages serves project sites under /<repo>/. Local builds stay at "/".
-const repoBase = process.env.GITHUB_REPOSITORY
-  ? `/${process.env.GITHUB_REPOSITORY.split("/")[1]}/`
-  : null;
-const base = process.env.DOCS_BASE || repoBase || "/";
+// Docs are served from the subdomain root by default. For a legacy GitHub
+// Pages project URL (/<repo>/), set DOCS_BASE to that path explicitly.
+function normalizeBase(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed || trimmed === "/") return "/";
+  return `/${trimmed.replace(/^\/+|\/+$/g, "")}/`;
+}
+const base = normalizeBase(process.env.DOCS_BASE || "/");
 
 const favicon =
   "data:image/svg+xml," +
